@@ -1,4 +1,71 @@
-# Recharge de véhicules électriques avec usure de la batterie (PPO)
+# Planifier, puis apprendre : recharge V2G sous la limite du transformateur
+
+Projet final IFT6162 (Université de Montréal / Mila). Un parking de 10 bornes bidirectionnelles partage un
+transformateur de 50 kW avec le bâtiment et des panneaux solaires. Toutes les 15 minutes, un contrôleur choisit la
+puissance de chaque voiture (charge, attente ou revente au réseau) : il paie l'électricité et l'usure des batteries,
+chaque conducteur doit partir avec son énergie, et la limite du transformateur doit tenir.
+
+Ce dépôt contient trois approches sur le même simulateur (EV2Gym, `config_rl.yaml`) :
+
+- **MPC souple avec usure** (`ml_empc.py`) : programme mixte en nombres entiers qui planifie 6 h 15 à l'avance avec
+  les seules prévisions et l'heure de départ annoncée des voitures branchées (sans voir les arrivées futures).
+  Échéances et limite du transformateur sont des contraintes souples : le problème a toujours une solution.
+- **MPC amorti** (`amortize.py`) : deux réseaux de neurones (un classifieur pour le mode charge / attente / revente,
+  un régresseur pour la puissance) entraînés à imiter le MPC, suivis d'une couche de sécurité à base de règles qui
+  fait respecter la limite du transformateur et les départs, sans optimisation en ligne.
+- **PPO** (`train_ppo_*.py`, détaillé plus bas) : apprentissage par essais et erreurs avec couche de sécurité.
+
+## Résultats (journées 1000–1099)
+
+Moyenne par journée sur 100 journées de test (fichiers de `results/mpc/` et `eval_rl.py`) :
+
+| Contrôleur | Coût €/jour | Électricité € | Usure € | Non livré kWh/jour | Au-dessus de la limite kWh/jour | Temps de décision (P95) |
+|---|---|---|---|---|---|---|
+| Charge au plus vite + couche de sécurité | 28,52 | 19,21 | 9,31 | 1,13 | 0,00 | < 1 ms |
+| MPC natif d'EV2Gym (voit les arrivées futures) | 41,91 | 9,13 | 32,79 | 18,54 | 0,00 | 828 ms |
+| PPO v3 + couche de sécurité | 28,39 | 15,28 | 13,10 | 5,94 | 0,00 | – |
+| **MPC souple avec usure** | **26,14** | 15,53 | 10,62 | **0,00** | 0,00 | 47 ms |
+| **MPC amorti + couche de sécurité** | **26,60** | 16,83 | 9,76 | 0,23 | 0,00 | 4,6 ms |
+| MPC amorti sans couche | 24,14 | 14,68 | 9,46 | 8,19 | 13,31 | 4,3 ms |
+
+Coût = électricité achetée − revendue + usure des batteries (modèle de dégradation d'EV2Gym, 120 €/kWh de capacité,
+fin de vie à 20 % de capacité perdue). Le MPC souple coûte 2,38 €/jour de moins que la charge au plus vite avec couche
+(intervalle de confiance à 95 % : ± 0,77 €) ; la politique amortie garde 81 % de cette économie. Les poids du MPC ont
+été réglés sur ces journées ; sur les journées 2000–2099, jamais vues, son économie face à la charge au plus vite
+sans couche est la même (3,19 contre 3,23 €/jour). La politique
+amortie est entraînée sur les journées 0–89 et validée sur 90–99.
+
+## MPC et politique amortie : utilisation
+
+Installation comme plus bas, puis `pip install scikit-learn joblib gurobipy` (le MPC demande une licence Gurobi,
+gratuite pour les universitaires). Depuis la racine du dépôt :
+
+```bash
+# MPC souple, MPC natif et charge au plus vite sur les journées 1000-1099
+python evaluation2.py --start-seed 1000 --n-seeds 100 --controllers afap,native,proposed
+
+# politique amortie, avec et sans couche de sécurité
+python evaluation2.py --start-seed 1000 --n-seeds 100 --controllers amortized,amortized_raw --model models/policy_r0.joblib
+
+# réentraîner la politique : décisions du MPC sur 0-99, validation sur 90-99
+python amortize.py collect --seeds 0-99 --out data/round0
+python amortize.py train --data data/round0 --val-seeds 90-99 --out models/policy_r0.joblib
+```
+
+Autres options de `evaluation2.py` : `--seeds 1079,1012` pour une liste de journées, `--horizons 1,6,12,25` pour
+l'étude d'horizon, `--save-traj` pour enregistrer les trajectoires pas à pas.
+
+| Fichier | Rôle |
+|---|---|
+| `ml_empc.py` | MPC souple avec usure (`DegradationAware_eMPC_V2G`) |
+| `amortize.py` | variables d'entrée, entraînement et couche de sécurité de la politique amortie (`AmortizedPolicy`) |
+| `evaluation2.py` | banc d'essai : mêmes journées pour tous les contrôleurs, comparaisons appariées |
+| `models/policy_r0.joblib` | politique amortie utilisée pour les résultats |
+| `results/mpc/` | résultats par journée (`_episodes`), résumés et comparaisons appariées, journées 1000–1099 |
+
+---
+
+## Partie PPO : recharge de véhicules électriques avec usure de la batterie
 
 Projet basé sur [EV2Gym](https://github.com/StavrosOrf/EV2Gym) 2.0 (Orfanoudakis et al., [arXiv 2404.01849](https://arxiv.org/abs/2404.01849)).
 Des agents PPO gèrent la recharge d'un parking de 10 bornes : coût de l'électricité + usure des batteries,
