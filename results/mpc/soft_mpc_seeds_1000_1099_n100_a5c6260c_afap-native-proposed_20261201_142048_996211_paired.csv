@@ -1,0 +1,9 @@
+controller,metric,mean diff vs AFAP,std error,days cheaper,days,mean diff vs Native eMPC
+Native eMPC,cost_eur (his),12.535513931674442,1.1556559014790446,12,100,
+Proposed MPC,cost_eur (his),-3.233562219204405,0.3762413569638666,95,100,
+Native eMPC,shortfall_kwh (his),18.543300000000002,3.4325583916697213,0,100,
+Proposed MPC,shortfall_kwh (his),0.0,0.0,0,100,
+AFAP,cost_eur (his),,1.1556559014790446,88,100,-12.535513931674442
+Proposed MPC,cost_eur (his),,1.0897133424351297,94,100,-15.769076150878846
+AFAP,shortfall_kwh (his),,3.4325583916697213,69,100,-18.543300000000002
+Proposed MPC,shortfall_kwh (his),,3.4325583916697213,69,100,-18.543300000000002
