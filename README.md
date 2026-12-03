@@ -35,6 +35,29 @@ fin de vie à 20 % de capacité perdue). Le MPC souple coûte 2,38 €/jour de m
 sans couche est la même (3,19 contre 3,23 €/jour). La politique
 amortie est entraînée sur les journées 0–89 et validée sur 90–99.
 
+## Reproduction de l'article EV2Gym (version 1.0)
+
+Avant de changer quoi que ce soit, nous avons reproduit la Table VII de l'article EV2Gym (Orfanoudakis et al.,
+[arXiv 2404.01849](https://arxiv.org/abs/2404.01849), « V2G profit maximization with loads ») avec le code de la
+version 1.0 d'EV2Gym, dans le dépôt
+[RoyannLee/EV-charging-and-vehicle-to-grid-1.0-](https://github.com/RoyannLee/EV-charging-and-vehicle-to-grid-1.0-)
+(config `V2GProfitPlusLoads.yaml` de la 1.0 : 10 bornes, transformateur de 50 kW, revente ×1,2). Depuis la racine de ce dépôt :
+
+```bash
+python evaluator.py --config_file ev2gym/example_config_files/V2GProfitPlusLoads.yaml --n_test_cycles 50
+```
+
+Moyenne ± écart-type par journée (article : 100 journées ; nous : 50 journées tirées au hasard, donc pas les mêmes) :
+
+| Algorithme | Source | Profit (€) | Satisfaction (%) | Chargé (kWh) | Déchargé (kWh) | Surcharge transfo | Qlost (×10⁻³) |
+|---|---|---|---|---|---|---|---|
+| AFAP (charge au plus vite) | article | −23,4 ± 6,4 | 100 | 109 ± 29 | 0 | 138 ± 86 | 0,40 ± 0,09 |
+| | nous | −23,1 ± 6,3 | 100 | 107 ± 29 | 0 | 167 ± 107 | 0,46 ± 0,12 |
+| ALAP (charge au plus tard) | article | −25,2 ± 7,1 | 100 | 109 ± 29 | 0 | 106 ± 78 | 0,38 ± 0,09 |
+| | nous | −24,8 ± 6,8 | 100 | 107 ± 29 | 0 | 124 ± 77 | 0,44 ± 0,12 |
+| Optimal (Gurobi, connaît toute la journée) | article | +3,7 ± 6,1 | 100 | 578 ± 135 | 469 ± 117 | 4 ± 12 | 1,45 ± 0,35 |
+| | nous | +4,1 ± 5,5 | 100 | 587 ± 130 | 480 ± 109 | 2 ± 6 | 1,78 ± 0,41 |
+
 ## MPC et politique amortie : utilisation
 
 Installation comme plus bas, puis `pip install scikit-learn joblib gurobipy` (le MPC demande une licence Gurobi,
