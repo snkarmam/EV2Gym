@@ -5,6 +5,12 @@ transformateur de 50 kW avec le bâtiment et des panneaux solaires. Toutes les 1
 puissance de chaque voiture (charge, attente ou revente au réseau) : il paie l'électricité et l'usure des batteries,
 chaque conducteur doit partir avec son énergie, et la limite du transformateur doit tenir.
 
+**Site interactif :** https://royannlee.github.io/site_v2g/ · **Affiche :** [`poster/affiche_48x36.pdf`](poster/affiche_48x36.pdf)
+
+**Équipe :** Royann Brady Heriniaina Lee (PPO et sa couche de sécurité, charge au plus vite + couche, reproduction
+d'EV2Gym 1.0, site web) et Mohamed Zineeddine Abdelaziz (MPC souple avec usure, MPC amorti et sa couche de sécurité,
+banc d'essai `evaluation2.py`, étude d'horizon). Affiche réalisée ensemble.
+
 Ce dépôt contient trois approches sur le même simulateur (EV2Gym, `config_rl.yaml`) :
 
 - **MPC souple avec usure** (`ml_empc.py`) : programme mixte en nombres entiers qui planifie 6 h 15 à l'avance avec
@@ -34,6 +40,80 @@ fin de vie à 20 % de capacité perdue). Le MPC souple coûte 2,38 €/jour de m
 été réglés sur ces journées ; sur les journées 2000–2099, jamais vues, son économie face à la charge au plus vite
 sans couche est la même (3,19 contre 3,23 €/jour). La politique
 amortie est entraînée sur les journées 0–89 et validée sur 90–99.
+
+## Résultats complémentaires
+
+### Journées jamais vues (2000–2099)
+
+100 journées jamais utilisées pour le réglage (`results/fresh_2000_2099/`) ; charge au plus vite sans couche.
+
+| Contrôleur | Coût €/jour | Électricité € | Usure € | Non livré kWh/jour | Journées avec manque | Au-dessus de la limite kWh/jour | Temps de décision (P95) |
+|---|---|---|---|---|---|---|---|
+| Charge au plus vite (sans couche) | 28,97 | 19,66 | 9,31 | 0,00 | 0 | 10,98 | – |
+| MPC natif d'EV2Gym | 41,00 | 8,48 | 32,52 | 18,21 | 78 | 0,01 | 612 ms |
+| **MPC souple avec usure** | **25,78** | 15,47 | 10,31 | **0,13** | 4 | 0,00 | 42 ms |
+| **MPC amorti + couche de sécurité** | **26,58** | 16,87 | 9,70 | 0,67 | 6 | 0,00 | 2,1 ms |
+| MPC amorti sans couche | 23,94 | 14,44 | 9,50 | 6,89 | 89 | 18,83 | 1,9 ms |
+
+Même économie que sur 1000–1099 (3,19 contre 3,23 €/jour). Sans couche, la politique amortie dépasse la limite
+du transformateur et laisse des voitures sans leur énergie.
+
+### Étude d'horizon
+
+Moyenne sur 5 journées (2007, 2012, 2020, 2047, 2062 ; `results/horizon/`). L'usure n'est pas enregistrée dans ces trajectoires.
+
+```bash
+python evaluation2.py --seeds 2007,2012,2020,2047,2062 --controllers afap,proposed,proposed_nodeg --horizons 1,6,12,25 --save-traj
+```
+
+| Contrôleur | Électricité €/jour | Non livré kWh/jour | Voitures parties sans leur énergie | Revendu kWh/jour | Au-dessus de la limite kWh/jour |
+|---|---|---|---|---|---|
+| Charge au plus vite | 38,53 | 0,0 | 0,0 | 0,0 | 12,1 |
+| MPC, horizon 1 pas (15 min) | 6,51 | 109,1 | 4,6 | 153,0 | 0,0 |
+| MPC, horizon 6 pas (1 h 30) | 22,71 | 53,4 | 3,0 | 95,0 | 0,0 |
+| MPC, horizon 12 pas (3 h) | 25,70 | 28,0 | 2,8 | 76,4 | 0,0 |
+| **MPC, horizon 25 pas (6 h 15)** | 32,36 | **2,1** | 0,6 | 17,1 | 0,0 |
+| MPC, horizon 25 pas, sans coût d'usure (β = 0) | 30,69 | 4,5 | 1,2 | 140,8 | 0,0 |
+
+Plus l'horizon est long, moins il reste d'énergie non livrée. Sans coût d'usure, le MPC revend 8 fois plus
+(141 contre 17 kWh/jour) pour 1,7 €/jour d'électricité en moins.
+
+### Usure : vieillissement calendaire et cyclage (journées 1000–1099)
+
+Perte de capacité (modèle d'EV2Gym, somme sur les voitures ; `results/summary/`). 10⁻³ = 30 €.
+
+| Contrôleur | Calendaire (×10⁻³) | Cyclage (×10⁻³) | Total (×10⁻³) | Usure €/jour | Chargé kWh/jour | Revendu kWh/jour |
+|---|---|---|---|---|---|---|
+| Charge au plus vite (sans couche) | 0,172 | 0,150 | 0,323 | 9,68 | 111,1 | 0,0 |
+| MPC natif d'EV2Gym | 0,138 | 0,955 | 1,093 | 32,79 | 332,2 | 240,0 |
+| **MPC souple avec usure** | 0,161 | 0,192 | 0,354 | 10,62 | 123,9 | 12,9 |
+
+Le MPC natif, sans coût d'usure, a une usure par cyclage cinq fois plus élevée que notre MPC.
+
+### Choix des coefficients du MPC
+
+Valeurs de `PROPOSED_PARAMS` (`evaluation2.py`), réglées sur les journées 1000–1099 et vérifiées sur 2000–2099
+(même économie : 3,19 contre 3,23 €/jour).
+
+| Coefficient | Valeur | Ce que montrent nos résultats |
+|---|---|---|
+| `control_horizon` | 25 pas (6 h 15) | Étude d'horizon : l'énergie non livrée passe de 109 (1 pas) à 2 kWh/jour (25 pas). |
+| `beta_cyc` | 0,04 € par kWh échangé | Coût du cyclage dans le modèle d'usure d'EV2Gym (≈ 0,04–0,06 €/kWh). Sans lui (`lambda_deg = 0`), le MPC revend 141 kWh/jour au lieu de 17 ; usure de 10,6 €/jour contre 32,8 pour le MPC natif. |
+| `lambda_deg` | 1 | Usure comptée à son prix réel ; 0 = ablation sans usure. |
+| `lambda_energy` | 0,01 | Petit bonus pour l'énergie stockée, pour ne pas revendre une énergie nécessaire après l'horizon. |
+| `rho_shortfall` | 5 € par kWh manquant | Bien au-dessus du prix de l'électricité : 0,00 kWh non livré sur 1000–1099, 0,13 sur 2000–2099. |
+| `rho_grid` / `rho_grid_now` | 50 / 500 € par kWh | Transformateur avant les voitures, pas courant avant les pas prévus : 0,00 kWh au-dessus de la limite. Le pas courant souple (500) a supprimé les replis à action nulle de la limite stricte. |
+| `departure_margin_steps` | 2 pas (30 min) | Chaque voiture doit être prête 30 min avant son départ annoncé (marge contre les erreurs de prévision). |
+
+### Limites
+
+- Une seule configuration simulée (10 bornes, 50 kW), voitures identiques (50 kWh).
+- Le MPC et la politique amortie supposent que l'heure de départ annoncée est respectée, et s'appuient sur des
+  prévisions de charge et de solaire.
+- Le terme d'usure du MPC est linéaire et ne modélise pas le vieillissement calendaire.
+- La politique amortie est entraînée par imitation seule (pas de ronde DAgger) ; elle a besoin de la couche de
+  sécurité pour respecter les contraintes.
+- Le MPC demande Gurobi (licence académique gratuite).
 
 ## Reproduction de l'article EV2Gym (version 1.0)
 
@@ -85,6 +165,10 @@ l'étude d'horizon, `--save-traj` pour enregistrer les trajectoires pas à pas.
 | `evaluation2.py` | banc d'essai : mêmes journées pour tous les contrôleurs, comparaisons appariées |
 | `models/policy_r0.joblib` | politique amortie utilisée pour les résultats |
 | `results/mpc/` | résultats par journée (`_episodes`), résumés et comparaisons appariées, journées 1000–1099 |
+| `results/fresh_2000_2099/` | résultats par journée sur les journées jamais vues 2000–2099 |
+| `results/horizon/` | trajectoires pas à pas de l'étude d'horizon (5 journées) |
+| `results/summary/` | détail de l'usure par journée (calendaire / cyclage), journées 1000–1099 |
+| `poster/affiche_48x36.pdf` | affiche présentée à la session du 3 décembre |
 
 ---
 
